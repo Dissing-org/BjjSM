@@ -41,7 +41,9 @@ public static class Sm2Scheduler
         ArgumentNullException.ThrowIfNull(options);
 
         var steps = options.GetLearningSteps();
-        var ease = card.EaseFactor <= 0 ? options.StartingEaseFactor : card.EaseFactor;
+        var ease = !double.IsFinite(card.EaseFactor) || card.EaseFactor <= 0
+            ? options.StartingEaseFactor
+            : Math.Round(Math.Max(options.MinimumEaseFactor, card.EaseFactor), 2);
 
         return card.State switch
         {

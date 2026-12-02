@@ -1,8 +1,8 @@
-using BjjSM.Modules.Curriculum.Application;
+using BjjSM.Modules.Curriculum.Infrastructure;
 using FastEndpoints;
 using Microsoft.AspNetCore.Http;
 
-namespace BjjSM.Api.Endpoints.Curriculum;
+namespace BjjSM.Api.Features.Curriculum.Media;
 
 public sealed class UploadMediaRequest
 {
@@ -11,9 +11,9 @@ public sealed class UploadMediaRequest
 
 public sealed class UploadMediaEndpoint : Endpoint<UploadMediaRequest, MediaFileDto>
 {
-    private readonly IMediaStorageService _storageService;
+    private readonly FileSystemMediaStorageService _storageService;
 
-    public UploadMediaEndpoint(IMediaStorageService storageService)
+    public UploadMediaEndpoint(FileSystemMediaStorageService storageService)
     {
         _storageService = storageService;
     }
@@ -55,9 +55,9 @@ public sealed class UploadMediaEndpoint : Endpoint<UploadMediaRequest, MediaFile
 
 public sealed class ListMediaEndpoint : EndpointWithoutRequest<IReadOnlyList<MediaFileDto>>
 {
-    private readonly IMediaStorageService _storageService;
+    private readonly FileSystemMediaStorageService _storageService;
 
-    public ListMediaEndpoint(IMediaStorageService storageService)
+    public ListMediaEndpoint(FileSystemMediaStorageService storageService)
     {
         _storageService = storageService;
     }

@@ -1,8 +1,6 @@
-using BjjSM.Modules.Curriculum.Application;
 using BjjSM.Modules.Curriculum.Infrastructure;
 using BjjSM.Modules.Curriculum.Infrastructure.Pdf;
 using BjjSM.Modules.Curriculum.Infrastructure.Persistence;
-using BjjSM.Modules.Memberships.Application;
 using BjjSM.Modules.Memberships.Infrastructure.Persistence;
 using FastEndpoints;
 using Microsoft.EntityFrameworkCore;
@@ -37,16 +35,10 @@ try
     builder.Services.AddDbContext<MembershipsDbContext>(opt => opt.UseSqlite(membershipsConn));
     builder.Services.AddDbContext<CurriculumDbContext>(opt => opt.UseSqlite(curriculumConn));
 
-    builder.Services.AddScoped<IPractitionerRepository, PractitionerRepository>();
-    builder.Services.AddScoped<IMonthlyPlanRepository, MonthlyPlanRepository>();
-    builder.Services.AddScoped<ISyllabusPdfGenerator, QuestPdfSyllabusGenerator>();
-    builder.Services.AddScoped<IAnnualWheelRepository, AnnualWheelRepository>();
-    builder.Services.AddScoped<ICurriculumThemeRepository, CurriculumThemeRepository>();
-    builder.Services.AddScoped<IAnnualWheelService, AnnualWheelService>();
-    builder.Services.AddScoped<ISpacedRepetitionRepository, SpacedRepetitionRepository>();
-    builder.Services.AddScoped<ISpacedRepetitionSeedService, SpacedRepetitionSeedService>();
-    builder.Services.AddScoped<IFlowchartRepository, FlowchartRepository>();
-    builder.Services.AddScoped<IMediaStorageService>(sp =>
+    builder.Services.AddScoped<QuestPdfSyllabusGenerator>();
+    builder.Services.AddScoped<AnnualWheelService>();
+    builder.Services.AddScoped<SpacedRepetitionSeedService>();
+    builder.Services.AddScoped(sp =>
         new FileSystemMediaStorageService(builder.Environment.ContentRootPath));
 
     builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(opt =>
@@ -187,7 +179,7 @@ try
             await curDb.SaveChangesAsync();
         }
 
-        var seeder = scope.ServiceProvider.GetRequiredService<BjjSM.Modules.Curriculum.Application.ISpacedRepetitionSeedService>();
+        var seeder = scope.ServiceProvider.GetRequiredService<SpacedRepetitionSeedService>();
         var defaultAcademyId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
         await seeder.EnsurePresetsAndBackfillAsync(defaultAcademyId);
 

@@ -49,17 +49,17 @@ public class MembershipsPersistenceTests : IDisposable
         // Act 1: Persist in unit of work 1
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            await repo.AddAsync(practitioner);
-            await repo.SaveChangesAsync();
+            await context.Practitioners.AddAsync(practitioner);
+            await context.SaveChangesAsync();
         }
 
         // Act 2: Reload in fresh unit of work 2
         Practitioner? loaded;
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            loaded = await repo.GetByIdAsync(practitioner.Id);
+            loaded = await context.Practitioners
+                .Include(p => p.Graduations)
+                .FirstOrDefaultAsync(p => p.Id == practitioner.Id);
         }
 
         // Assert
@@ -93,17 +93,17 @@ public class MembershipsPersistenceTests : IDisposable
         // Act 1: Persist in unit of work 1
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            await repo.AddAsync(practitioner);
-            await repo.SaveChangesAsync();
+            await context.Practitioners.AddAsync(practitioner);
+            await context.SaveChangesAsync();
         }
 
         // Act 2: Reload in fresh unit of work 2
         Practitioner? loaded;
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            loaded = await repo.GetByIdAsync(practitioner.Id);
+            loaded = await context.Practitioners
+                .Include(p => p.Graduations)
+                .FirstOrDefaultAsync(p => p.Id == practitioner.Id);
         }
 
         // Assert
@@ -134,9 +134,8 @@ public class MembershipsPersistenceTests : IDisposable
 
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            await repo.AddAsync(practitioner);
-            await repo.SaveChangesAsync();
+            await context.Practitioners.AddAsync(practitioner);
+            await context.SaveChangesAsync();
         }
 
         var blueRank = Rank.CreateAdult(AdultBelt.Blue, 1).Value;
@@ -145,22 +144,24 @@ public class MembershipsPersistenceTests : IDisposable
         // Act: Load tracked aggregate in context 2, promote, save
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            var tracked = await repo.GetByIdAsync(practitioner.Id);
+            var tracked = await context.Practitioners
+                .Include(p => p.Graduations)
+                .FirstOrDefaultAsync(p => p.Id == practitioner.Id);
             Assert.NotNull(tracked);
 
             var promoteResult = tracked.Promote(blueRank, promotionDate, coachId, "First blue stripe");
             Assert.True(promoteResult.IsSuccess);
 
-            await repo.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
 
         // Assert: Reload in context 3
         Practitioner? reloaded;
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            reloaded = await repo.GetByIdAsync(practitioner.Id);
+            reloaded = await context.Practitioners
+                .Include(p => p.Graduations)
+                .FirstOrDefaultAsync(p => p.Id == practitioner.Id);
         }
 
         Assert.NotNull(reloaded);
@@ -195,9 +196,8 @@ public class MembershipsPersistenceTests : IDisposable
 
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            await repo.AddAsync(practitioner);
-            await repo.SaveChangesAsync();
+            await context.Practitioners.AddAsync(practitioner);
+            await context.SaveChangesAsync();
         }
 
         var gradId = practitioner.Graduations.First().Id;
@@ -207,22 +207,24 @@ public class MembershipsPersistenceTests : IDisposable
         // Act: Load tracked aggregate in context 2, correct graduation, save
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            var tracked = await repo.GetByIdAsync(practitioner.Id);
+            var tracked = await context.Practitioners
+                .Include(p => p.Graduations)
+                .FirstOrDefaultAsync(p => p.Id == practitioner.Id);
             Assert.NotNull(tracked);
 
             var correctResult = tracked.CorrectGraduation(gradId, correctedRank, correctedDate, coachId, "Corrected to 2 stripes");
             Assert.True(correctResult.IsSuccess);
 
-            await repo.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
 
         // Assert: Reload in context 3
         Practitioner? reloaded;
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            reloaded = await repo.GetByIdAsync(practitioner.Id);
+            reloaded = await context.Practitioners
+                .Include(p => p.Graduations)
+                .FirstOrDefaultAsync(p => p.Id == practitioner.Id);
         }
 
         Assert.NotNull(reloaded);
@@ -255,9 +257,8 @@ public class MembershipsPersistenceTests : IDisposable
 
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            await repo.AddAsync(practitioner);
-            await repo.SaveChangesAsync();
+            await context.Practitioners.AddAsync(practitioner);
+            await context.SaveChangesAsync();
         }
 
         var gradId = practitioner.Graduations.First().Id;
@@ -265,22 +266,24 @@ public class MembershipsPersistenceTests : IDisposable
         // Act: Load tracked aggregate in context 2, remove graduation, save
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            var tracked = await repo.GetByIdAsync(practitioner.Id);
+            var tracked = await context.Practitioners
+                .Include(p => p.Graduations)
+                .FirstOrDefaultAsync(p => p.Id == practitioner.Id);
             Assert.NotNull(tracked);
 
             var removeResult = tracked.RemoveGraduation(gradId);
             Assert.True(removeResult.IsSuccess);
 
-            await repo.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
 
         // Assert: Reload in context 3
         Practitioner? reloaded;
         await using (var context = new MembershipsDbContext(_options))
         {
-            var repo = new PractitionerRepository(context);
-            reloaded = await repo.GetByIdAsync(practitioner.Id);
+            reloaded = await context.Practitioners
+                .Include(p => p.Graduations)
+                .FirstOrDefaultAsync(p => p.Id == practitioner.Id);
 
             var totalGraduationsCount = await context.Graduations.CountAsync();
             Assert.Equal(0, totalGraduationsCount);

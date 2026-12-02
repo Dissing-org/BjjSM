@@ -58,17 +58,18 @@ public class CurriculumPersistenceTests : IDisposable
         // Act 1: Persist in unit of work 1
         await using (var context = new CurriculumDbContext(_options))
         {
-            var repo = new MonthlyPlanRepository(context);
-            await repo.AddAsync(plan);
-            await repo.SaveChangesAsync();
+            await context.MonthlyPlans.AddAsync(plan);
+            await context.SaveChangesAsync();
         }
 
         // Act 2: Reload in fresh unit of work 2
         MonthlyPlan? loaded;
         await using (var context = new CurriculumDbContext(_options))
         {
-            var repo = new MonthlyPlanRepository(context);
-            loaded = await repo.GetByIdAsync(plan.Id);
+            loaded = await context.MonthlyPlans
+                .Include(p => p.Weeks)
+                .ThenInclude(w => w.Techniques)
+                .FirstOrDefaultAsync(p => p.Id == plan.Id);
         }
 
         // Assert
@@ -99,53 +100,60 @@ public class CurriculumPersistenceTests : IDisposable
         var plan = MonthlyPlan.Create(academyId, programId, 2026, 12, "December Plan", coachId, 4).Value;
         await using (var context = new CurriculumDbContext(_options))
         {
-            var repo = new MonthlyPlanRepository(context);
-            await repo.AddAsync(plan);
-            await repo.SaveChangesAsync();
+            await context.MonthlyPlans.AddAsync(plan);
+            await context.SaveChangesAsync();
         }
 
         // Add technique
         var techId = Guid.NewGuid();
         await using (var context = new CurriculumDbContext(_options))
         {
-            var repo = new MonthlyPlanRepository(context);
-            var loaded = await repo.GetByIdAsync(plan.Id);
+            var loaded = await context.MonthlyPlans
+                .Include(p => p.Weeks)
+                .ThenInclude(w => w.Techniques)
+                .FirstOrDefaultAsync(p => p.Id == plan.Id);
             Assert.NotNull(loaded);
             loaded.AddTechnique(1, new TechniqueDrill(techId, "Armbar", TechniqueCategory.Technique, "Notes", null, SortOrder: 1));
-            await repo.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
 
         // Verify added & update technique
         await using (var context = new CurriculumDbContext(_options))
         {
-            var repo = new MonthlyPlanRepository(context);
-            var loaded = await repo.GetByIdAsync(plan.Id);
+            var loaded = await context.MonthlyPlans
+                .Include(p => p.Weeks)
+                .ThenInclude(w => w.Techniques)
+                .FirstOrDefaultAsync(p => p.Id == plan.Id);
             Assert.NotNull(loaded);
             var tech = loaded.Weeks.First(w => w.WeekNumber == 1).Techniques.First();
             Assert.Equal("Armbar", tech.Title);
 
             loaded.UpdateTechnique(1, techId, "Armbar Updated", TechniqueCategory.Technique, "New notes", null, 1);
-            await repo.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
 
         // Verify updated & delete technique
         await using (var context = new CurriculumDbContext(_options))
         {
-            var repo = new MonthlyPlanRepository(context);
-            var loaded = await repo.GetByIdAsync(plan.Id);
+            var loaded = await context.MonthlyPlans
+                .Include(p => p.Weeks)
+                .ThenInclude(w => w.Techniques)
+                .FirstOrDefaultAsync(p => p.Id == plan.Id);
             Assert.NotNull(loaded);
             var tech = loaded.Weeks.First(w => w.WeekNumber == 1).Techniques.First();
             Assert.Equal("Armbar Updated", tech.Title);
 
             loaded.RemoveTechnique(1, techId);
-            await repo.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
 
         // Verify deleted
         await using (var context = new CurriculumDbContext(_options))
         {
-            var repo = new MonthlyPlanRepository(context);
-            var loaded = await repo.GetByIdAsync(plan.Id);
+            var loaded = await context.MonthlyPlans
+                .Include(p => p.Weeks)
+                .ThenInclude(w => w.Techniques)
+                .FirstOrDefaultAsync(p => p.Id == plan.Id);
             Assert.NotNull(loaded);
             Assert.Empty(loaded.Weeks.First(w => w.WeekNumber == 1).Techniques);
         }

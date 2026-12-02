@@ -1,9 +1,9 @@
-using BjjSM.Modules.Curriculum.Application;
 using BjjSM.Modules.Curriculum.Domain;
+using BjjSM.Modules.Curriculum.Infrastructure.Persistence;
 using FastEndpoints;
-using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 
-namespace BjjSM.Api.Endpoints.Curriculum;
+namespace BjjSM.Api.Features.Curriculum.Flowcharts;
 
 public sealed record FlowchartPresetSummaryDto(string Key, string Title, string Description);
 
@@ -99,11 +99,11 @@ public sealed class GetFlowchartPresetsEndpoint : EndpointWithoutRequest<IReadOn
 
 public sealed class ListFlowchartsEndpoint : Endpoint<ListFlowchartsRequest, IReadOnlyList<FlowchartSummaryDto>>
 {
-    private readonly IFlowchartRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public ListFlowchartsEndpoint(IFlowchartRepository repository)
+    public ListFlowchartsEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -115,17 +115,20 @@ public sealed class ListFlowchartsEndpoint : Endpoint<ListFlowchartsRequest, IRe
     public override async Task HandleAsync(ListFlowchartsRequest req, CancellationToken ct)
     {
         var academyId = req.AcademyId ?? Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-        var list = await _repository.GetAllAsync(academyId, ct);
-        var dtos = list.Select(f => new FlowchartSummaryDto(
-            f.Id,
-            f.AcademyId,
-            f.Title,
-            f.Description,
-            f.CreatedAt,
-            f.UpdatedAt,
-            f.Nodes.Count,
-            f.Edges.Count))
-            .ToList();
+        var dtos = await _context.Flowcharts
+            .AsNoTracking()
+            .Where(f => f.AcademyId == academyId)
+            .OrderByDescending(f => f.UpdatedAt)
+            .Select(f => new FlowchartSummaryDto(
+                f.Id,
+                f.AcademyId,
+                f.Title,
+                f.Description,
+                f.CreatedAt,
+                f.UpdatedAt,
+                f.Nodes.Count,
+                f.Edges.Count))
+            .ToListAsync(ct);
 
         await Send.OkAsync(dtos, ct);
     }
@@ -133,11 +136,11 @@ public sealed class ListFlowchartsEndpoint : Endpoint<ListFlowchartsRequest, IRe
 
 public sealed class GetFlowchartByIdEndpoint : Endpoint<GetFlowchartByIdRequest, FlowchartDetailDto>
 {
-    private readonly IFlowchartRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public GetFlowchartByIdEndpoint(IFlowchartRepository repository)
+    public GetFlowchartByIdEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -148,7 +151,12 @@ public sealed class GetFlowchartByIdEndpoint : Endpoint<GetFlowchartByIdRequest,
 
     public override async Task HandleAsync(GetFlowchartByIdRequest req, CancellationToken ct)
     {
-        var f = await _repository.GetByIdAsync(req.Id, ct);
+        var f = await _context.Flowcharts
+            .AsNoTracking()
+            .Include(fc => fc.Nodes)
+            .Include(fc => fc.Edges)
+            .FirstOrDefaultAsync(fc => fc.Id == req.Id, ct);
+
         if (f is null)
         {
             await Send.NotFoundAsync(ct);
@@ -172,11 +180,11 @@ public sealed class GetFlowchartByIdEndpoint : Endpoint<GetFlowchartByIdRequest,
 
 public sealed class CreateFlowchartEndpoint : Endpoint<CreateFlowchartApiRequest, FlowchartDetailDto>
 {
-    private readonly IFlowchartRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public CreateFlowchartEndpoint(IFlowchartRepository repository)
+    public CreateFlowchartEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -219,18 +227,19 @@ public sealed class CreateFlowchartEndpoint : Endpoint<CreateFlowchartApiRequest
             fc = result.Value;
         }
 
-        await _repository.AddAsync(fc, ct);
+        await _context.Flowcharts.AddAsync(fc, ct);
+        await _context.SaveChangesAsync(ct);
         await Send.CreatedAtAsync($"/api/flowcharts/{fc.Id}", GetFlowchartByIdEndpoint.MapToDetail(fc), cancellation: ct);
     }
 }
 
 public sealed class UpdateFlowchartEndpoint : Endpoint<UpdateFlowchartApiRequest, FlowchartDetailDto>
 {
-    private readonly IFlowchartRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public UpdateFlowchartEndpoint(IFlowchartRepository repository)
+    public UpdateFlowchartEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -241,7 +250,11 @@ public sealed class UpdateFlowchartEndpoint : Endpoint<UpdateFlowchartApiRequest
 
     public override async Task HandleAsync(UpdateFlowchartApiRequest req, CancellationToken ct)
     {
-        var existing = await _repository.GetByIdAsync(req.Id, ct);
+        var existing = await _context.Flowcharts
+            .Include(fc => fc.Nodes)
+            .Include(fc => fc.Edges)
+            .FirstOrDefaultAsync(fc => fc.Id == req.Id, ct);
+
         if (existing is null)
         {
             await Send.NotFoundAsync(ct);
@@ -331,18 +344,18 @@ public sealed class UpdateFlowchartEndpoint : Endpoint<UpdateFlowchartApiRequest
             }
         }
 
-        await _repository.UpdateAsync(existing, ct);
+        await _context.SaveChangesAsync(ct);
         await Send.OkAsync(GetFlowchartByIdEndpoint.MapToDetail(existing), ct);
     }
 }
 
 public sealed class DeleteFlowchartEndpoint : Endpoint<DeleteFlowchartRequest>
 {
-    private readonly IFlowchartRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public DeleteFlowchartEndpoint(IFlowchartRepository repository)
+    public DeleteFlowchartEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -353,14 +366,19 @@ public sealed class DeleteFlowchartEndpoint : Endpoint<DeleteFlowchartRequest>
 
     public override async Task HandleAsync(DeleteFlowchartRequest req, CancellationToken ct)
     {
-        var existing = await _repository.GetByIdAsync(req.Id, ct);
+        var existing = await _context.Flowcharts
+            .Include(fc => fc.Nodes)
+            .Include(fc => fc.Edges)
+            .FirstOrDefaultAsync(fc => fc.Id == req.Id, ct);
+
         if (existing is null)
         {
             await Send.NotFoundAsync(ct);
             return;
         }
 
-        await _repository.DeleteAsync(req.Id, ct);
+        _context.Flowcharts.Remove(existing);
+        await _context.SaveChangesAsync(ct);
         await Send.NoContentAsync(ct);
     }
 }

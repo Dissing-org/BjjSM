@@ -80,15 +80,13 @@ public class SpacedRepetitionPersistenceTests : IDisposable
 
         await using (var context = new CurriculumDbContext(_options))
         {
-            var repo = new SpacedRepetitionRepository(context);
-            await repo.AddTemplateAsync(template);
-            await repo.AddDeckAsync(deck);
+            await context.AddTemplateAsync(template);
+            await context.AddDeckAsync(deck);
         }
 
         await using (var context = new CurriculumDbContext(_options))
         {
-            var repo = new SpacedRepetitionRepository(context);
-            var loadedDeck = await repo.GetDeckByIdAsync(deckId);
+            var loadedDeck = await context.GetDeckByIdAsync(deckId);
             Assert.NotNull(loadedDeck);
             Assert.Equal("3, 12", loadedDeck.SchedulingOptions.LearningStepsMinutes);
             Assert.Equal(2, loadedDeck.SchedulingOptions.GraduatingIntervalDays);
@@ -109,14 +107,13 @@ public class SpacedRepetitionPersistenceTests : IDisposable
                     new CardFieldValue(Guid.NewGuid(), fieldBackId, "Technique Execution", CardFieldSide.Back, CardFieldType.MultilineText, "Elevate far leg and lock figure-four", 2)
                 ]);
 
-            await repo.UpdateDeckAsync(loadedDeck);
-            await repo.AddReviewLogAsync(reviewResult.Value);
+            await context.UpdateDeckAsync(loadedDeck);
+            await context.AddReviewLogAsync(reviewResult.Value);
         }
 
         await using (var context = new CurriculumDbContext(_options))
         {
-            var repo = new SpacedRepetitionRepository(context);
-            var reloadedDeck = await repo.GetDeckByIdAsync(deckId);
+            var reloadedDeck = await context.GetDeckByIdAsync(deckId);
             Assert.NotNull(reloadedDeck);
 
             var card = reloadedDeck.Cards.First();
@@ -125,7 +122,7 @@ public class SpacedRepetitionPersistenceTests : IDisposable
             Assert.Contains("saddle", card.GetTags());
             Assert.Contains(card.FieldValues, f => f.Value == "Reverse X-Guard Updated");
 
-            var logs = await repo.GetReviewLogsAsync(_academyId);
+            var logs = await context.GetReviewLogsAsync(_academyId);
             Assert.Single(logs);
             Assert.Equal(ReviewRating.Easy, logs[0].Rating);
         }

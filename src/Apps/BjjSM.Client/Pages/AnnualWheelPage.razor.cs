@@ -1,52 +1,162 @@
+using System.Globalization;
 using BjjSM.Client.Models;
 using BjjSM.Client.Services;
+using BjjSM.Modules.Curriculum.Domain;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace BjjSM.Client.Pages;
+
+public record WheelSectorGeometry(
+    int Month,
+    string PathData,
+    double LabelX,
+    double LabelY,
+    string ShortName);
+
+public enum MonthTimelineStatus
+{
+    Completed,
+    Active,
+    Upcoming,
+    Planned
+}
 
 public partial class AnnualWheelPage : ComponentBase
 {
     [Inject]
-    private IAnnualWheelApiClient WheelApi { get; set; } = default!;
+    protected IAnnualWheelApiClient WheelApi { get; set; } = default!;
 
     [Inject]
-    private NavigationManager Navigation { get; set; } = default!;
+    protected NavigationManager Navigation { get; set; } = default!;
 
     private readonly Guid _academyId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private readonly Guid _programId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
-    private int _selectedYear = DateTime.UtcNow.Year;
-    private int _selectedMonth = 1;
-    private AnnualWheelDto? _wheel;
-    private AnnualWheelSlotDto? _currentSlot => _wheel?.Slots.FirstOrDefault(s => s.Month == _selectedMonth);
-    private CurriculumThemeDto? _currentTheme => _availableThemes.FirstOrDefault(t => t.Id == _currentSlot?.ThemeId);
+    private static readonly CultureInfo DaDkCulture = CultureInfo.GetCultureInfo("da-DK");
+    private static readonly string[] MonthShortNames =
+    [
+        "JAN", "FEB", "MAR", "APR", "MAJ", "JUN",
+        "JUL", "AUG", "SEP", "OKT", "NOV", "DEC"
+    ];
 
-    private bool _isLoading = true;
-    private string? _errorMessage;
-    private string? _successMessage;
+    private static readonly string[] CoreFilterCategories =
+    [
+        "Alle", "Guard", "Passing", "Submissions", "Escapes", "Takedowns"
+    ];
 
-    // Drag & Drop tracking (Native HTML5 in Blazor)
-    private Guid? _draggedThemeId;
-    private int? _draggedMonth;
-    private int? _hoveredDropMonth;
+    private static readonly IReadOnlyList<WheelSectorGeometry> WheelSectors = CreateWheelSectors();
 
-    // Click-to-place and Click-to-swap fallback state
-    private Guid? _selectedThemeToPlace;
-    private int? _selectedMonthToSwap;
+    protected int _selectedYear = DateTime.Today.Year is >= 2025 and <= 2027 ? DateTime.Today.Year : 2026;
+    protected int _selectedMonth = DateTime.Today.Month;
+    protected int? _hoveredMonth;
+    protected AnnualWheelDto? _wheel;
 
-    private IReadOnlyList<CurriculumThemeDto> _availableThemes = [];
-    private string _selectedCategory = "Alle";
-    private bool _isInstantiating;
+    protected int _inspectedMonth => _hoveredMonth ?? _selectedMonth;
+    protected AnnualWheelSlotDto? _inspectedSlot => _wheel?.Slots.FirstOrDefault(s => s.Month == _inspectedMonth);
+    protected CurriculumThemeDto? _inspectedTheme => _availableThemes.FirstOrDefault(t => t.Id == _inspectedSlot?.ThemeId);
 
-    private static readonly string[] DefaultCategoryFilter = ["Alle"];
+    protected bool _isLoading = true;
+    protected string? _errorMessage;
+    protected string? _successMessage;
 
-    private IEnumerable<string> AvailableCategories =>
-        DefaultCategoryFilter.Concat(_availableThemes.Select(t => t.Category).Distinct().OrderBy(c => c));
+    protected Guid? _draggedThemeId;
+    protected int? _draggedMonth;
+    protected int? _hoveredDropMonth;
 
-    private IEnumerable<CurriculumThemeDto> FilteredThemes =>
-        _selectedCategory == "Alle"
-            ? _availableThemes
-            : _availableThemes.Where(t => string.Equals(t.Category, _selectedCategory, StringComparison.OrdinalIgnoreCase));
+    protected Guid? _selectedThemeToPlace;
+    protected int? _selectedMonthToSwap;
+
+    protected IReadOnlyList<CurriculumThemeDto> _availableThemes = [];
+    protected string _activeCategoryFilter = "Alle";
+    protected string _selectedLibraryCategory = "Alle";
+    protected string _themeSearchQuery = string.Empty;
+    protected bool _isInstantiating;
+
+    public static IReadOnlyList<WheelSectorGeometry> BuildWheelSectors() => WheelSectors;
+
+    public static MonthTimelineStatus GetMonthTimelineStatus(int wheelYear, int month) =>
+        GetMonthTimelineStatus(wheelYear, month, DateOnly.FromDateTime(DateTime.Today));
+
+    public static MonthTimelineStatus GetMonthTimelineStatus(int wheelYear, int month, DateOnly today)
+    {
+        if (month is < 1 or > 12)
+            throw new ArgumentOutOfRangeException(nameof(month), month, "Month must be between 1 and 12.");
+
+        if (wheelYear < today.Year || (wheelYear == today.Year && month < today.Month))
+            return MonthTimelineStatus.Completed;
+
+        if (wheelYear == today.Year && month == today.Month)
+            return MonthTimelineStatus.Active;
+
+        if ((wheelYear == today.Year && month == today.Month + 1) ||
+            (wheelYear == today.Year + 1 && today.Month == 12 && month == 1))
+            return MonthTimelineStatus.Upcoming;
+
+        return MonthTimelineStatus.Planned;
+    }
+
+    public static string GetTimelineStatusLabel(MonthTimelineStatus status) => status switch
+    {
+        MonthTimelineStatus.Completed => "Afsluttet",
+        MonthTimelineStatus.Active => "Aktiv måned",
+        MonthTimelineStatus.Upcoming => "Kommende",
+        _ => "Planlagt"
+    };
+
+    public static (int StartWeek, int EndWeek) GetIsoWeekRange(int year, int month)
+    {
+        if (month is < 1 or > 12)
+            throw new ArgumentOutOfRangeException(nameof(month), month, "Month must be between 1 and 12.");
+
+        var firstDay = new DateTime(year, month, 1);
+        var lastDay = new DateTime(year, month, DateTime.DaysInMonth(year, month));
+        return (ISOWeek.GetWeekOfYear(firstDay), ISOWeek.GetWeekOfYear(lastDay));
+    }
+
+    public static string GetMonthShortName(int month) =>
+        month is >= 1 and <= 12
+            ? MonthShortNames[month - 1]
+            : throw new ArgumentOutOfRangeException(nameof(month), month, "Month must be between 1 and 12.");
+
+    public static string GetMonthName(int month)
+    {
+        if (month is < 1 or > 12)
+            throw new ArgumentOutOfRangeException(nameof(month), month, "Month must be between 1 and 12.");
+
+        var name = DaDkCulture.DateTimeFormat.GetMonthName(month);
+        return string.IsNullOrEmpty(name) ? name : char.ToUpper(name[0], DaDkCulture) + name[1..];
+    }
+
+    private IEnumerable<string> WheelFilterCategories =>
+        CoreFilterCategories.Concat(
+            _availableThemes
+                .Select(t => t.Category)
+                .Where(c => !string.IsNullOrWhiteSpace(c) &&
+                            !CoreFilterCategories.Contains(c, StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(c => c, StringComparer.OrdinalIgnoreCase));
+
+    private IEnumerable<string> LibraryCategories =>
+        new[] { "Alle" }.Concat(
+            _availableThemes
+                .Select(t => t.Category)
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(c => c, StringComparer.OrdinalIgnoreCase));
+
+    protected IEnumerable<CurriculumThemeDto> FilteredThemes =>
+        _availableThemes.Where(t =>
+            (_selectedLibraryCategory == "Alle" ||
+             string.Equals(t.Category, _selectedLibraryCategory, StringComparison.OrdinalIgnoreCase)) &&
+            (string.IsNullOrWhiteSpace(_themeSearchQuery) ||
+             t.Name.Contains(_themeSearchQuery, StringComparison.OrdinalIgnoreCase) ||
+             t.Category.Contains(_themeSearchQuery, StringComparison.OrdinalIgnoreCase) ||
+             t.DefaultObjective.Contains(_themeSearchQuery, StringComparison.OrdinalIgnoreCase) ||
+             t.DefaultDrills.Any(d => d.Title.Contains(_themeSearchQuery, StringComparison.OrdinalIgnoreCase))));
+
+    private bool IsCategoryFilterActive =>
+        !string.Equals(_activeCategoryFilter, "Alle", StringComparison.OrdinalIgnoreCase);
 
     protected override async Task OnInitializedAsync()
     {
@@ -58,12 +168,20 @@ public partial class AnnualWheelPage : ComponentBase
     {
         _isLoading = true;
         _errorMessage = null;
+        _hoveredMonth = null;
+        _selectedThemeToPlace = null;
+        _selectedMonthToSwap = null;
+
         try
         {
             var res = await WheelApi.GetWheelAsync(_academyId, _programId, _selectedYear);
             if (res.IsSuccess)
             {
                 _wheel = res.Value;
+                if (_wheel.Slots.All(s => s.Month != _selectedMonth) && _wheel.Slots.Count > 0)
+                {
+                    _selectedMonth = _wheel.Slots.Min(s => s.Month);
+                }
             }
             else
             {
@@ -76,7 +194,17 @@ public partial class AnnualWheelPage : ComponentBase
         }
     }
 
-    private void OnDragStartTheme(Guid themeId)
+    protected void OnMouseEnterSector(int month) => _hoveredMonth = month;
+
+    protected void OnMouseLeaveSector(int month)
+    {
+        if (_hoveredMonth == month)
+        {
+            _hoveredMonth = null;
+        }
+    }
+
+    protected void OnDragStartTheme(Guid themeId)
     {
         _draggedThemeId = themeId;
         _draggedMonth = null;
@@ -86,7 +214,7 @@ public partial class AnnualWheelPage : ComponentBase
         _successMessage = null;
     }
 
-    private void OnDragStartMonth(int month)
+    protected void OnDragStartMonth(int month)
     {
         _draggedMonth = month;
         _draggedThemeId = null;
@@ -96,7 +224,7 @@ public partial class AnnualWheelPage : ComponentBase
         _successMessage = null;
     }
 
-    private void OnDragOverMonth(int month)
+    protected void OnDragOverMonth(int month)
     {
         if (_hoveredDropMonth != month)
         {
@@ -104,7 +232,7 @@ public partial class AnnualWheelPage : ComponentBase
         }
     }
 
-    private void OnDragLeaveMonth(int month)
+    protected void OnDragLeaveMonth(int month)
     {
         if (_hoveredDropMonth == month)
         {
@@ -112,14 +240,14 @@ public partial class AnnualWheelPage : ComponentBase
         }
     }
 
-    private void OnDragEnd()
+    protected void OnDragEnd()
     {
         _draggedThemeId = null;
         _draggedMonth = null;
         _hoveredDropMonth = null;
     }
 
-    private async Task OnDropOnMonthAsync(int targetMonth)
+    protected async Task OnDropOnMonthAsync(int targetMonth)
     {
         _hoveredDropMonth = null;
         _errorMessage = null;
@@ -135,36 +263,15 @@ public partial class AnnualWheelPage : ComponentBase
 
         if (themeToAssign.HasValue)
         {
-            var theme = _availableThemes.FirstOrDefault(t => t.Id == themeToAssign.Value);
-            var result = await WheelApi.AssignThemeAsync(_wheel.Id, targetMonth, themeToAssign.Value, null);
-            if (result.IsSuccess)
-            {
-                _wheel = result.Value;
-                _selectedMonth = targetMonth;
-                _successMessage = $"Temaet '{(theme?.Name ?? "Valgt tema")}' blev tildelt til {GetMonthName(targetMonth)}!";
-            }
-            else
-            {
-                _errorMessage = result.Error;
-            }
+            await AssignThemeToMonthAsync(targetMonth, themeToAssign.Value);
         }
         else if (monthToSwap.HasValue && monthToSwap.Value != targetMonth)
         {
-            var result = await WheelApi.SwapMonthsAsync(_wheel.Id, monthToSwap.Value, targetMonth);
-            if (result.IsSuccess)
-            {
-                _wheel = result.Value;
-                _selectedMonth = targetMonth;
-                _successMessage = $"{GetMonthName(monthToSwap.Value)} og {GetMonthName(targetMonth)} blev byttet om!";
-            }
-            else
-            {
-                _errorMessage = result.Error;
-            }
+            await SwapMonthsWithUpdateAsync(monthToSwap.Value, targetMonth);
         }
     }
 
-    private void OnClickTheme(Guid themeId)
+    protected void OnClickTheme(Guid themeId)
     {
         _errorMessage = null;
         _selectedMonthToSwap = null;
@@ -181,53 +288,25 @@ public partial class AnnualWheelPage : ComponentBase
         }
     }
 
-    private async Task OnClickMonthSlotAsync(int month)
+    protected async Task OnClickMonthSlotAsync(int month)
     {
         _errorMessage = null;
 
         if (_selectedThemeToPlace.HasValue)
         {
-            if (_wheel is not null)
-            {
-                var themeId = _selectedThemeToPlace.Value;
-                var theme = _availableThemes.FirstOrDefault(t => t.Id == themeId);
-                _selectedThemeToPlace = null;
-                var result = await WheelApi.AssignThemeAsync(_wheel.Id, month, themeId, null);
-                if (result.IsSuccess)
-                {
-                    _wheel = result.Value;
-                    _selectedMonth = month;
-                    _successMessage = $"Temaet '{(theme?.Name ?? "Valgt tema")}' blev tildelt til {GetMonthName(month)}!";
-                }
-                else
-                {
-                    _errorMessage = result.Error;
-                }
-            }
+            var themeId = _selectedThemeToPlace.Value;
+            _selectedThemeToPlace = null;
+            await AssignThemeToMonthAsync(month, themeId);
             return;
         }
 
         if (_selectedMonthToSwap.HasValue)
         {
             var sourceMonth = _selectedMonthToSwap.Value;
-            if (sourceMonth != month && _wheel is not null)
+            _selectedMonthToSwap = null;
+            if (sourceMonth != month)
             {
-                _selectedMonthToSwap = null;
-                var result = await WheelApi.SwapMonthsAsync(_wheel.Id, sourceMonth, month);
-                if (result.IsSuccess)
-                {
-                    _wheel = result.Value;
-                    _selectedMonth = month;
-                    _successMessage = $"{GetMonthName(sourceMonth)} og {GetMonthName(month)} blev byttet om!";
-                }
-                else
-                {
-                    _errorMessage = result.Error;
-                }
-            }
-            else
-            {
-                _selectedMonthToSwap = null;
+                await SwapMonthsWithUpdateAsync(sourceMonth, month);
             }
             return;
         }
@@ -235,23 +314,74 @@ public partial class AnnualWheelPage : ComponentBase
         _selectedMonth = month;
     }
 
-    private void ToggleSwapMode()
+    private async Task OnSectorKeyDownAsync(KeyboardEventArgs e, int month)
     {
-        _errorMessage = null;
-        _selectedThemeToPlace = null;
-        if (_selectedMonthToSwap.HasValue)
+        if (e.Key == "Enter")
         {
-            _selectedMonthToSwap = null;
-        }
-        else
-        {
-            _selectedMonthToSwap = _selectedMonth;
+            await OnClickMonthSlotAsync(month);
         }
     }
 
-    private async Task InstantiateCurrentMonthAsync()
+    private async Task OnSectorKeyUpAsync(KeyboardEventArgs e, int month)
     {
-        if (_wheel is null || _currentSlot is null) return;
+        if (e.Key == " ")
+        {
+            await OnClickMonthSlotAsync(month);
+        }
+    }
+
+    private async Task AssignThemeToMonthAsync(int targetMonth, Guid themeId)
+    {
+        if (_wheel is null) return;
+
+        var theme = _availableThemes.FirstOrDefault(t => t.Id == themeId);
+        var result = await WheelApi.AssignThemeAsync(_wheel.Id, targetMonth, themeId, null);
+        if (result.IsSuccess)
+        {
+            _wheel = result.Value;
+            _selectedMonth = targetMonth;
+            _successMessage = $"Temaet '{(theme?.Name ?? "Valgt tema")}' blev tildelt til {GetMonthName(targetMonth)}!";
+        }
+        else
+        {
+            _errorMessage = result.Error;
+        }
+    }
+
+    private async Task SwapMonthsWithUpdateAsync(int sourceMonth, int targetMonth)
+    {
+        if (_wheel is null) return;
+
+        var result = await WheelApi.SwapMonthsAsync(_wheel.Id, sourceMonth, targetMonth);
+        if (result.IsSuccess)
+        {
+            _wheel = result.Value;
+            _selectedMonth = targetMonth;
+            _successMessage = $"{GetMonthName(sourceMonth)} og {GetMonthName(targetMonth)} blev byttet om!";
+        }
+        else
+        {
+            _errorMessage = result.Error;
+        }
+    }
+
+    protected void ToggleSwapMode()
+    {
+        _errorMessage = null;
+        _selectedThemeToPlace = null;
+        _selectedMonthToSwap = _selectedMonthToSwap.HasValue ? null : _selectedMonth;
+    }
+
+    private void ResetLibraryFilters()
+    {
+        _selectedLibraryCategory = "Alle";
+        _themeSearchQuery = string.Empty;
+    }
+
+    protected async Task InstantiateCurrentMonthAsync()
+    {
+        if (_wheel is null || _inspectedSlot is null) return;
+
         _isInstantiating = true;
         _errorMessage = null;
         _successMessage = null;
@@ -274,7 +404,7 @@ public partial class AnnualWheelPage : ComponentBase
         }
     }
 
-    private void NavigateToPlanner()
+    protected void NavigateToPlanner()
     {
         Navigation.NavigateTo($"/curriculum?year={_selectedYear}&month={_selectedMonth}");
     }
@@ -285,13 +415,107 @@ public partial class AnnualWheelPage : ComponentBase
         return _wheel.Slots.Where(s => s.ThemeId == themeId).Select(s => s.Month).OrderBy(m => m).ToList();
     }
 
-    private string GetThemeCategory(Guid themeId)
+    private string GetThemeCategory(Guid themeId) =>
+        _availableThemes.FirstOrDefault(t => t.Id == themeId)?.Category ?? "BJJ";
+
+    private int GetThemeDrillCount(Guid themeId) =>
+        _availableThemes.FirstOrDefault(t => t.Id == themeId)?.DefaultDrills.Count ?? 0;
+
+    protected bool IsMonthFilterMatch(Guid themeId) =>
+        IsCategoryFilterActive &&
+        string.Equals(GetThemeCategory(themeId), _activeCategoryFilter, StringComparison.OrdinalIgnoreCase);
+
+    protected bool IsMonthDimmed(Guid themeId) =>
+        IsCategoryFilterActive && !IsMonthFilterMatch(themeId);
+
+    private int GetQuarterInstantiatedCount(int startMonth, int endMonth) =>
+        _wheel?.Slots.Count(s => s.Month >= startMonth && s.Month <= endMonth && s.IsInstantiated) ?? 0;
+
+    protected string GetSectorCssClass(AnnualWheelSlotDto? slot, MonthTimelineStatus status)
     {
-        return _availableThemes.FirstOrDefault(t => t.Id == themeId)?.Category ?? "BJJ";
+        if (slot is null) return "wheel-sector";
+
+        var classes = new List<string> { "wheel-sector" };
+        if (_selectedMonth == slot.Month) classes.Add("is-selected");
+        if (_hoveredMonth == slot.Month) classes.Add("is-hovered");
+        if (_hoveredDropMonth == slot.Month) classes.Add("is-drop-target");
+        if (_selectedMonthToSwap == slot.Month) classes.Add("is-swap-source");
+        if (status == MonthTimelineStatus.Active) classes.Add("is-active-month");
+        if (slot.IsInstantiated) classes.Add("is-instantiated");
+        if (IsMonthFilterMatch(slot.ThemeId)) classes.Add("is-filter-match");
+        if (IsMonthDimmed(slot.ThemeId)) classes.Add("is-dimmed");
+        return string.Join(" ", classes);
     }
 
-    private static string GetMonthName(int month)
+    protected string GetMonthCardCssClass(AnnualWheelSlotDto slot, MonthTimelineStatus status)
     {
-        return System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(month);
+        var classes = new List<string> { "card", "h-100", "w-100", "text-start", "p-3", "month-slot-card", "position-relative" };
+        if (_selectedMonth == slot.Month) classes.Add("is-selected");
+        if (_hoveredDropMonth == slot.Month) classes.Add("is-drop-target");
+        if (_selectedMonthToSwap == slot.Month) classes.Add("is-swap-source");
+        if (status == MonthTimelineStatus.Active) classes.Add("is-active-month");
+        if (IsMonthFilterMatch(slot.ThemeId)) classes.Add("is-filter-match");
+        if (IsMonthDimmed(slot.ThemeId)) classes.Add("is-dimmed");
+        return string.Join(" ", classes);
+    }
+
+    private static string GetTimelineStatusBadgeClass(MonthTimelineStatus status) => status switch
+    {
+        MonthTimelineStatus.Completed => "status-badge status-completed",
+        MonthTimelineStatus.Active => "status-badge status-active",
+        MonthTimelineStatus.Upcoming => "status-badge status-upcoming",
+        _ => "status-badge status-planned"
+    };
+
+    private static string FormatTechniqueCategory(TechniqueCategory category) => category switch
+    {
+        TechniqueCategory.Warmup => "Opvarmning",
+        TechniqueCategory.Technique => "Teknik",
+        TechniqueCategory.SituationalDrill => "Situationsøvelse",
+        TechniqueCategory.CoolDown => "Nedkøling",
+        _ => category.ToString()
+    };
+
+    private static string FormatSvgNumber(double value) =>
+        value.ToString("F2", CultureInfo.InvariantCulture);
+
+    private static (double X, double Y) GetSectorIndicatorCoords(int month) =>
+        PolarToCartesian(270.0, 214.0, -90.0 + (month - 0.5) * 30.0);
+
+    private static (double X, double Y) PolarToCartesian(double center, double radius, double degrees)
+    {
+        var radians = degrees * (Math.PI / 180.0);
+        return (center + radius * Math.Cos(radians), center + radius * Math.Sin(radians));
+    }
+
+    private static IReadOnlyList<WheelSectorGeometry> CreateWheelSectors()
+    {
+        const double center = 270.0;
+        const double outerRadius = 236.0;
+        const double innerRadius = 128.0;
+        const double halfGapDegrees = 0.75;
+        var labelRadius = (outerRadius + innerRadius) / 2.0;
+
+        var sectors = new List<WheelSectorGeometry>(12);
+        for (var month = 1; month <= 12; month++)
+        {
+            var startDeg = -90.0 + (month - 1) * 30.0 + halfGapDegrees;
+            var endDeg = -90.0 + month * 30.0 - halfGapDegrees;
+            var midDeg = -90.0 + (month - 0.5) * 30.0;
+
+            var (ox1, oy1) = PolarToCartesian(center, outerRadius, startDeg);
+            var (ox2, oy2) = PolarToCartesian(center, outerRadius, endDeg);
+            var (ix2, iy2) = PolarToCartesian(center, innerRadius, endDeg);
+            var (ix1, iy1) = PolarToCartesian(center, innerRadius, startDeg);
+            var (labelX, labelY) = PolarToCartesian(center, labelRadius, midDeg);
+
+            var pathData = string.Create(
+                CultureInfo.InvariantCulture,
+                $"M {ox1:F2} {oy1:F2} A {outerRadius:F2} {outerRadius:F2} 0 0 1 {ox2:F2} {oy2:F2} L {ix2:F2} {iy2:F2} A {innerRadius:F2} {innerRadius:F2} 0 0 0 {ix1:F2} {iy1:F2} Z");
+
+            sectors.Add(new WheelSectorGeometry(month, pathData, labelX, labelY, GetMonthShortName(month)));
+        }
+
+        return sectors;
     }
 }

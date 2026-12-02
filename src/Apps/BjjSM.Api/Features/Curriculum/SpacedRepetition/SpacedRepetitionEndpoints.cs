@@ -1,8 +1,8 @@
-using BjjSM.Modules.Curriculum.Application;
 using BjjSM.Modules.Curriculum.Domain;
+using BjjSM.Modules.Curriculum.Infrastructure.Persistence;
 using FastEndpoints;
 
-namespace BjjSM.Api.Endpoints.SpacedRepetition;
+namespace BjjSM.Api.Features.Curriculum.SpacedRepetition;
 
 public sealed record CardFieldDefinitionResponse(
     Guid Id,
@@ -258,11 +258,11 @@ public static class SpacedRepetitionMapper
 
 public sealed class GetSpacedRepetitionOverviewEndpoint : EndpointWithoutRequest<SpacedRepetitionOverviewResponse>
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public GetSpacedRepetitionOverviewEndpoint(ISpacedRepetitionRepository repository)
+    public GetSpacedRepetitionOverviewEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -276,9 +276,9 @@ public sealed class GetSpacedRepetitionOverviewEndpoint : EndpointWithoutRequest
         var academyId = Query<Guid?>("academyId", isRequired: false) ?? SpacedRepetitionMapper.DefaultAcademyId;
         var nowUtc = DateTime.UtcNow;
 
-        var templates = await _repository.GetTemplatesAsync(academyId, ct);
-        var decks = await _repository.GetDecksAsync(academyId, ct);
-        var logs = await _repository.GetReviewLogsAsync(academyId, null, ct);
+        var templates = await _context.GetTemplatesAsync(academyId, ct);
+        var decks = await _context.GetDecksAsync(academyId, ct);
+        var logs = await _context.GetReviewLogsAsync(academyId, null, ct);
 
         var response = SpacedRepetitionMapper.BuildOverview(templates, decks, logs, nowUtc);
         await Send.OkAsync(response, ct);
@@ -302,11 +302,11 @@ public sealed record UpsertCardTemplateRequest(
 
 public sealed class UpsertCardTemplateEndpoint : Endpoint<UpsertCardTemplateRequest, CardTemplateResponse>
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public UpsertCardTemplateEndpoint(ISpacedRepetitionRepository repository)
+    public UpsertCardTemplateEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -333,7 +333,7 @@ public sealed class UpsertCardTemplateEndpoint : Endpoint<UpsertCardTemplateRequ
 
         if (req.Id.HasValue && req.Id.Value != Guid.Empty)
         {
-            var existing = await _repository.GetTemplateByIdAsync(req.Id.Value, ct);
+            var existing = await _context.GetTemplateByIdAsync(req.Id.Value, ct);
             if (existing is not null)
             {
                 var updateRes = existing.Update(req.Name, req.Description, fields);
@@ -344,7 +344,7 @@ public sealed class UpsertCardTemplateEndpoint : Endpoint<UpsertCardTemplateRequ
                     return;
                 }
 
-                await _repository.UpdateTemplateAsync(existing, ct);
+                await _context.UpdateTemplateAsync(existing, ct);
                 await Send.OkAsync(SpacedRepetitionMapper.ToResponse(existing), ct);
                 return;
             }
@@ -358,18 +358,18 @@ public sealed class UpsertCardTemplateEndpoint : Endpoint<UpsertCardTemplateRequ
             return;
         }
 
-        await _repository.AddTemplateAsync(createRes.Value, ct);
+        await _context.AddTemplateAsync(createRes.Value, ct);
         await Send.OkAsync(SpacedRepetitionMapper.ToResponse(createRes.Value), ct);
     }
 }
 
 public sealed class DeleteCardTemplateEndpoint : EndpointWithoutRequest
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public DeleteCardTemplateEndpoint(ISpacedRepetitionRepository repository)
+    public DeleteCardTemplateEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -381,7 +381,7 @@ public sealed class DeleteCardTemplateEndpoint : EndpointWithoutRequest
     public override async Task HandleAsync(CancellationToken ct)
     {
         var id = Route<Guid>("id");
-        var decks = await _repository.GetDecksAsync(SpacedRepetitionMapper.DefaultAcademyId, ct);
+        var decks = await _context.GetDecksAsync(SpacedRepetitionMapper.DefaultAcademyId, ct);
         if (decks.Any(d => d.TemplateId == id))
         {
             AddError("Cannot delete a template that is actively used by one or more study decks.");
@@ -389,7 +389,7 @@ public sealed class DeleteCardTemplateEndpoint : EndpointWithoutRequest
             return;
         }
 
-        await _repository.DeleteTemplateAsync(id, ct);
+        await _context.DeleteTemplateAsync(id, ct);
         await Send.NoContentAsync(ct);
     }
 }
@@ -405,11 +405,11 @@ public sealed record UpsertStudyDeckRequest(
 
 public sealed class UpsertStudyDeckEndpoint : Endpoint<UpsertStudyDeckRequest, StudyDeckResponse>
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public UpsertStudyDeckEndpoint(ISpacedRepetitionRepository repository)
+    public UpsertStudyDeckEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -452,12 +452,12 @@ public sealed class UpsertStudyDeckEndpoint : Endpoint<UpsertStudyDeckRequest, S
             options = optRes.Value;
         }
 
-        var templates = await _repository.GetTemplatesAsync(academyId, ct);
+        var templates = await _context.GetTemplatesAsync(academyId, ct);
         var templateMap = templates.ToDictionary(t => t.Id, t => t.Name);
 
         if (req.Id.HasValue && req.Id.Value != Guid.Empty)
         {
-            var existing = await _repository.GetDeckByIdAsync(req.Id.Value, ct);
+            var existing = await _context.GetDeckByIdAsync(req.Id.Value, ct);
             if (existing is not null)
             {
                 var metaRes = existing.UpdateMetadata(req.Name, req.Description, req.Category, req.TemplateId);
@@ -469,7 +469,7 @@ public sealed class UpsertStudyDeckEndpoint : Endpoint<UpsertStudyDeckRequest, S
                 }
 
                 existing.UpdateSchedulingOptions(options);
-                await _repository.UpdateDeckAsync(existing, ct);
+                await _context.UpdateDeckAsync(existing, ct);
                 await Send.OkAsync(SpacedRepetitionMapper.ToResponse(existing, templateMap, DateTime.UtcNow), ct);
                 return;
             }
@@ -491,18 +491,18 @@ public sealed class UpsertStudyDeckEndpoint : Endpoint<UpsertStudyDeckRequest, S
             return;
         }
 
-        await _repository.AddDeckAsync(createRes.Value, ct);
+        await _context.AddDeckAsync(createRes.Value, ct);
         await Send.OkAsync(SpacedRepetitionMapper.ToResponse(createRes.Value, templateMap, DateTime.UtcNow), ct);
     }
 }
 
 public sealed class DeleteStudyDeckEndpoint : EndpointWithoutRequest
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public DeleteStudyDeckEndpoint(ISpacedRepetitionRepository repository)
+    public DeleteStudyDeckEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -514,7 +514,7 @@ public sealed class DeleteStudyDeckEndpoint : EndpointWithoutRequest
     public override async Task HandleAsync(CancellationToken ct)
     {
         var id = Route<Guid>("id");
-        await _repository.DeleteDeckAsync(id, ct);
+        await _context.DeleteDeckAsync(id, ct);
         await Send.NoContentAsync(ct);
     }
 }
@@ -535,11 +535,11 @@ public sealed record UpsertFlashcardRequest(
 
 public sealed class UpsertFlashcardEndpoint : Endpoint<UpsertFlashcardRequest, StudyDeckResponse>
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public UpsertFlashcardEndpoint(ISpacedRepetitionRepository repository)
+    public UpsertFlashcardEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -551,7 +551,7 @@ public sealed class UpsertFlashcardEndpoint : Endpoint<UpsertFlashcardRequest, S
     public override async Task HandleAsync(UpsertFlashcardRequest req, CancellationToken ct)
     {
         var deckId = Route<Guid>("deckId");
-        var deck = await _repository.GetDeckByIdAsync(deckId, ct);
+        var deck = await _context.GetDeckByIdAsync(deckId, ct);
         if (deck is null)
         {
             await Send.NotFoundAsync(ct);
@@ -590,8 +590,8 @@ public sealed class UpsertFlashcardEndpoint : Endpoint<UpsertFlashcardRequest, S
             }
         }
 
-        await _repository.UpdateDeckAsync(deck, ct);
-        var templates = await _repository.GetTemplatesAsync(deck.AcademyId, ct);
+        await _context.UpdateDeckAsync(deck, ct);
+        var templates = await _context.GetTemplatesAsync(deck.AcademyId, ct);
         var templateMap = templates.ToDictionary(t => t.Id, t => t.Name);
 
         await Send.OkAsync(SpacedRepetitionMapper.ToResponse(deck, templateMap, DateTime.UtcNow), ct);
@@ -600,11 +600,11 @@ public sealed class UpsertFlashcardEndpoint : Endpoint<UpsertFlashcardRequest, S
 
 public sealed class DeleteFlashcardEndpoint : EndpointWithoutRequest<StudyDeckResponse>
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public DeleteFlashcardEndpoint(ISpacedRepetitionRepository repository)
+    public DeleteFlashcardEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -618,7 +618,7 @@ public sealed class DeleteFlashcardEndpoint : EndpointWithoutRequest<StudyDeckRe
         var deckId = Route<Guid>("deckId");
         var cardId = Route<Guid>("cardId");
 
-        var deck = await _repository.GetDeckByIdAsync(deckId, ct);
+        var deck = await _context.GetDeckByIdAsync(deckId, ct);
         if (deck is null)
         {
             await Send.NotFoundAsync(ct);
@@ -633,8 +633,8 @@ public sealed class DeleteFlashcardEndpoint : EndpointWithoutRequest<StudyDeckRe
             return;
         }
 
-        await _repository.UpdateDeckAsync(deck, ct);
-        var templates = await _repository.GetTemplatesAsync(deck.AcademyId, ct);
+        await _context.UpdateDeckAsync(deck, ct);
+        var templates = await _context.GetTemplatesAsync(deck.AcademyId, ct);
         var templateMap = templates.ToDictionary(t => t.Id, t => t.Name);
 
         await Send.OkAsync(SpacedRepetitionMapper.ToResponse(deck, templateMap, DateTime.UtcNow), ct);
@@ -647,11 +647,11 @@ public sealed record SubmitCardReviewRequest(
 
 public sealed class SubmitCardReviewEndpoint : Endpoint<SubmitCardReviewRequest, FlashcardResponse>
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public SubmitCardReviewEndpoint(ISpacedRepetitionRepository repository)
+    public SubmitCardReviewEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -672,7 +672,7 @@ public sealed class SubmitCardReviewEndpoint : Endpoint<SubmitCardReviewRequest,
             return;
         }
 
-        var deck = await _repository.GetDeckByIdAsync(deckId, ct);
+        var deck = await _context.GetDeckByIdAsync(deckId, ct);
         if (deck is null)
         {
             await Send.NotFoundAsync(ct);
@@ -688,8 +688,8 @@ public sealed class SubmitCardReviewEndpoint : Endpoint<SubmitCardReviewRequest,
             return;
         }
 
-        await _repository.UpdateDeckAsync(deck, ct);
-        await _repository.AddReviewLogAsync(reviewRes.Value, ct);
+        await _context.UpdateDeckAsync(deck, ct);
+        await _context.AddReviewLogAsync(reviewRes.Value, ct);
 
         var updatedCard = deck.Cards.First(c => c.Id == cardId);
         await Send.OkAsync(SpacedRepetitionMapper.ToResponse(updatedCard, deck.SchedulingOptions, nowUtc), ct);
@@ -702,11 +702,11 @@ public sealed record CardLifecycleRequest(
 
 public sealed class CardLifecycleEndpoint : Endpoint<CardLifecycleRequest, FlashcardResponse>
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public CardLifecycleEndpoint(ISpacedRepetitionRepository repository)
+    public CardLifecycleEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -720,7 +720,7 @@ public sealed class CardLifecycleEndpoint : Endpoint<CardLifecycleRequest, Flash
         var deckId = Route<Guid>("deckId");
         var cardId = Route<Guid>("cardId");
 
-        var deck = await _repository.GetDeckByIdAsync(deckId, ct);
+        var deck = await _context.GetDeckByIdAsync(deckId, ct);
         if (deck is null)
         {
             await Send.NotFoundAsync(ct);
@@ -759,7 +759,7 @@ public sealed class CardLifecycleEndpoint : Endpoint<CardLifecycleRequest, Flash
                 return;
         }
 
-        await _repository.UpdateDeckAsync(deck, ct);
+        await _context.UpdateDeckAsync(deck, ct);
         await Send.OkAsync(SpacedRepetitionMapper.ToResponse(card, deck.SchedulingOptions, nowUtc), ct);
     }
 }
@@ -780,11 +780,11 @@ public sealed record DeckExportPackage(
 
 public sealed class ExportStudyDeckEndpoint : EndpointWithoutRequest<DeckExportPackage>
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public ExportStudyDeckEndpoint(ISpacedRepetitionRepository repository)
+    public ExportStudyDeckEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -796,17 +796,17 @@ public sealed class ExportStudyDeckEndpoint : EndpointWithoutRequest<DeckExportP
     public override async Task HandleAsync(CancellationToken ct)
     {
         var deckId = Route<Guid>("deckId");
-        var deck = await _repository.GetDeckByIdAsync(deckId, ct);
+        var deck = await _context.GetDeckByIdAsync(deckId, ct);
         if (deck is null)
         {
             await Send.NotFoundAsync(ct);
             return;
         }
 
-        var template = await _repository.GetTemplateByIdAsync(deck.TemplateId, ct);
+        var template = await _context.GetTemplateByIdAsync(deck.TemplateId, ct);
         if (template is null)
         {
-            var templates = await _repository.GetTemplatesAsync(deck.AcademyId, ct);
+            var templates = await _context.GetTemplatesAsync(deck.AcademyId, ct);
             template = templates.First();
         }
 
@@ -840,11 +840,11 @@ public sealed class ExportStudyDeckEndpoint : EndpointWithoutRequest<DeckExportP
 
 public sealed class ImportStudyDeckEndpoint : Endpoint<DeckExportPackage, StudyDeckResponse>
 {
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly CurriculumDbContext _context;
 
-    public ImportStudyDeckEndpoint(ISpacedRepetitionRepository repository)
+    public ImportStudyDeckEndpoint(CurriculumDbContext context)
     {
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -856,7 +856,7 @@ public sealed class ImportStudyDeckEndpoint : Endpoint<DeckExportPackage, StudyD
     public override async Task HandleAsync(DeckExportPackage req, CancellationToken ct)
     {
         var academyId = SpacedRepetitionMapper.DefaultAcademyId;
-        var existingTemplates = await _repository.GetTemplatesAsync(academyId, ct);
+        var existingTemplates = await _context.GetTemplatesAsync(academyId, ct);
 
         CardTemplate targetTemplate;
         var matchedTemplate = existingTemplates.FirstOrDefault(t =>
@@ -889,7 +889,7 @@ public sealed class ImportStudyDeckEndpoint : Endpoint<DeckExportPackage, StudyD
             }
 
             targetTemplate = tRes.Value;
-            await _repository.AddTemplateAsync(targetTemplate, ct);
+            await _context.AddTemplateAsync(targetTemplate, ct);
         }
 
         var o = req.SchedulingOptions;
@@ -945,9 +945,9 @@ public sealed class ImportStudyDeckEndpoint : Endpoint<DeckExportPackage, StudyD
             deck.AddCard(Guid.NewGuid(), targetTemplate.Id, item.Tags, values, nowUtc);
         }
 
-        await _repository.AddDeckAsync(deck, ct);
+        await _context.AddDeckAsync(deck, ct);
 
-        var updatedTemplates = await _repository.GetTemplatesAsync(academyId, ct);
+        var updatedTemplates = await _context.GetTemplatesAsync(academyId, ct);
         var templateMap = updatedTemplates.ToDictionary(t => t.Id, t => t.Name);
 
         await Send.OkAsync(SpacedRepetitionMapper.ToResponse(deck, templateMap, nowUtc), ct);
@@ -956,13 +956,13 @@ public sealed class ImportStudyDeckEndpoint : Endpoint<DeckExportPackage, StudyD
 
 public sealed class ResetStarterDecksEndpoint : EndpointWithoutRequest<SpacedRepetitionOverviewResponse>
 {
-    private readonly ISpacedRepetitionSeedService _seedService;
-    private readonly ISpacedRepetitionRepository _repository;
+    private readonly SpacedRepetitionSeedService _seedService;
+    private readonly CurriculumDbContext _context;
 
-    public ResetStarterDecksEndpoint(ISpacedRepetitionSeedService seedService, ISpacedRepetitionRepository repository)
+    public ResetStarterDecksEndpoint(SpacedRepetitionSeedService seedService, CurriculumDbContext context)
     {
         _seedService = seedService;
-        _repository = repository;
+        _context = context;
     }
 
     public override void Configure()
@@ -983,12 +983,11 @@ public sealed class ResetStarterDecksEndpoint : EndpointWithoutRequest<SpacedRep
             return;
         }
 
-        var templates = await _repository.GetTemplatesAsync(academyId, ct);
-        var decks = await _repository.GetDecksAsync(academyId, ct);
-        var logs = await _repository.GetReviewLogsAsync(academyId, null, ct);
+        var templates = await _context.GetTemplatesAsync(academyId, ct);
+        var decks = await _context.GetDecksAsync(academyId, ct);
+        var logs = await _context.GetReviewLogsAsync(academyId, null, ct);
 
         var overview = SpacedRepetitionMapper.BuildOverview(templates, decks, logs, DateTime.UtcNow);
         await Send.OkAsync(overview, ct);
     }
 }
-

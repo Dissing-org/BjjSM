@@ -1,4 +1,3 @@
-using BjjSM.Modules.Curriculum.Application;
 using BjjSM.Modules.Curriculum.Domain;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -6,7 +5,7 @@ using QuestPDF.Infrastructure;
 
 namespace BjjSM.Modules.Curriculum.Infrastructure.Pdf;
 
-public sealed class QuestPdfSyllabusGenerator : ISyllabusPdfGenerator
+public sealed class QuestPdfSyllabusGenerator
 {
     private static readonly Color BrandBlue = Color.FromHex("#20409A");
     private static readonly Color BrandYellow = Color.FromHex("#FFEE00");

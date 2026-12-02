@@ -1,8 +1,13 @@
-using BjjSM.Modules.Curriculum.Application;
-
 namespace BjjSM.Modules.Curriculum.Infrastructure;
 
-public sealed class FileSystemMediaStorageService : IMediaStorageService
+public sealed record MediaFileDto(
+    string FileName,
+    string RelativeUrl,
+    string ContentType,
+    long SizeBytes,
+    DateTimeOffset UploadedAt);
+
+public sealed class FileSystemMediaStorageService
 {
     private const long MaxFileSizeBytes = 100 * 1024 * 1024; // 100 MB
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)

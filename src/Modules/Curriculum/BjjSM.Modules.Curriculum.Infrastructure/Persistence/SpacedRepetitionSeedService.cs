@@ -1,11 +1,10 @@
-using BjjSM.Modules.Curriculum.Application;
 using BjjSM.Modules.Curriculum.Domain;
 using BjjSM.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 
 namespace BjjSM.Modules.Curriculum.Infrastructure.Persistence;
 
-public sealed class SpacedRepetitionSeedService : ISpacedRepetitionSeedService
+public sealed class SpacedRepetitionSeedService
 {
     private readonly CurriculumDbContext _context;
 
